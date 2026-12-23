@@ -139,9 +139,11 @@ describe('SessionsService play creation', () => {
 describe('SessionsService play summaries', () => {
   it('keeps play participants separate when games share a session', async () => {
     const session = { id: 'session-1', groupId: 'group-1', proposalId: null, placeId: null, playedAt: new Date('2026-09-10T00:00:00Z') };
+    const createdAt1 = new Date('2026-09-10T18:00:00Z');
+    const createdAt2 = new Date('2026-09-10T19:00:00Z');
     const plays = [
-      { id: 'play-1', sessionId: session.id, gameId: 1, status: 'finished', durationMinutes: null, notes: null, loggedBy: 'user-1' },
-      { id: 'play-2', sessionId: session.id, gameId: 2, status: 'finished', durationMinutes: null, notes: null, loggedBy: 'user-1' },
+      { id: 'play-1', sessionId: session.id, gameId: 1, status: 'finished', durationMinutes: null, startedAt: null, endedAt: null, createdAt: createdAt1, notes: null, loggedBy: 'user-1' },
+      { id: 'play-2', sessionId: session.id, gameId: 2, status: 'finished', durationMinutes: null, startedAt: null, endedAt: null, createdAt: createdAt2, notes: null, loggedBy: 'user-1' },
     ];
     const players = [
       { id: 'player-1', sessionId: session.id, userId: 'user-1', guestPlayerId: null },
@@ -181,6 +183,8 @@ describe('SessionsService play summaries', () => {
     expect(result[0].playParticipants.map((player) => player.name)).toEqual(['Alice', 'Bob']);
     expect(result[0].playParticipants.map((player) => player.isWinner)).toEqual([true, false]);
     expect(result[1].playParticipants.map((player) => player.name)).toEqual(['Alice', 'Carol']);
+    expect(result[0].createdAt).toBe(createdAt1);
+    expect(result[1].createdAt).toBe(createdAt2);
   });
 });
 

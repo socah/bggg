@@ -407,4 +407,93 @@ describe('CalendarMonthGrid', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
     expect(proposalPanel.contains(screen.getByText('Inline logged play play-new'))).toBe(false);
   });
+
+  it('collapses repeated plays of the same game into one badge, counts abandoned plays, and orders chronologically', async () => {
+    const makePlay = (overrides: Record<string, unknown>) => ({
+      sessionId: 'session-1',
+      proposalId: null,
+      groupId: 'group-1',
+      groupName: 'Friday Night',
+      playedDate: '2026-05-01',
+      status: 'finished',
+      durationMinutes: null,
+      startedAt: null,
+      endedAt: null,
+      createdAt: '2026-05-01T18:00:00.000Z',
+      notes: null,
+      canEdit: true,
+      sessionParticipants: [],
+      playParticipants: [],
+      sessionPlace: null,
+      ...overrides,
+    });
+    apiFetch.mockImplementation(async (input) => ({
+      ok: true,
+      json: async () => String(input).includes('/group-1/')
+        ? [
+          makePlay({ id: 'play-scout-2', game: { id: 10, name: 'Scout', image: null, thumbnail: null }, status: 'abandoned', startedAt: '2026-05-01T21:00:00.000Z', createdAt: '2026-05-01T21:05:00.000Z' }),
+          makePlay({ id: 'play-azul-1', game: { id: 20, name: 'Azul', image: null, thumbnail: null }, startedAt: null, createdAt: '2026-05-01T20:00:00.000Z' }),
+          makePlay({ id: 'play-scout-1', game: { id: 10, name: 'Scout', image: null, thumbnail: null }, startedAt: '2026-05-01T19:00:00.000Z', createdAt: '2026-05-01T21:00:00.000Z' }),
+        ]
+        : [
+          makePlay({ id: 'play-scout-3', sessionId: 'session-2', groupId: 'group-2', groupName: 'Solo', game: { id: 10, name: 'Scout', image: null, thumbnail: null }, startedAt: '2026-05-01T22:00:00.000Z', createdAt: '2026-05-01T22:10:00.000Z' }),
+        ],
+    } as Response));
+
+    render(<CalendarMonthGrid proposals={[]} groups={[
+      { id: 'group-1', name: 'Friday Night', ownerId: 'user-1', isSolo: false, createdAt: '' },
+      { id: 'group-2', name: 'Solo', ownerId: 'user-1', isSolo: true, createdAt: '' },
+    ]} />);
+
+    const scoutButton = await screen.findByRole('button', { name: 'Played Scout (3 plays) - Friday Night, Solo' });
+    const azulButton = screen.getByRole('button', { name: 'Played Azul - Friday Night' });
+
+    expect(scoutButton.getAttribute('title')).toBe('Played Scout (3 plays) - Friday Night, Solo');
+    expect(within(scoutButton).getByText('×3')).toBeTruthy();
+    expect(within(azulButton).queryByText(/^×/)).toBeNull();
+    // Scout's earliest play (19:00) is before Azul's createdAt (20:00)
+    expect(scoutButton.compareDocumentPosition(azulButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Clicking a grouped icon opens the day without auto-expanding a play edit dialog, and focuses the first play of that game
+    fireEvent.click(scoutButton);
+    const scoutRows = screen.getAllByText('Scout').map((el) => el.closest('button')!);
+    expect(scoutRows).toHaveLength(3);
+    expect(scoutRows.every((row) => row.getAttribute('aria-expanded') === 'false')).toBe(true);
+    expect(screen.queryByText(/details$/)).toBeNull();
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    // First play of Scout chronologically is play-scout-1 (which is the second Scout row in group-1's arrival order)
+    expect(document.activeElement).toBe(scoutRows[1]);
+
+    // Clicking the grouped icon again while the day is open keeps the day expanded and scrolls again
+    scrollIntoView.mockClear();
+    fireEvent.click(scoutButton);
+    expect(screen.getAllByText('Scout')).toHaveLength(3);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits group names from grouped icon labels on a group-scoped calendar', async () => {
+    apiFetch.mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          id: 'play-1', sessionId: 'session-1', proposalId: null, groupId: 'group-scoped', groupName: 'Friday Night',
+          game: { id: 10, name: 'Scout', image: null, thumbnail: null }, playedDate: '2026-05-01', status: 'finished',
+          durationMinutes: null, startedAt: '2026-05-01T19:00:00.000Z', endedAt: null, createdAt: '2026-05-01T19:30:00.000Z',
+          notes: null, canEdit: true, sessionParticipants: [], playParticipants: [], sessionPlace: null,
+        },
+        {
+          id: 'play-2', sessionId: 'session-1', proposalId: null, groupId: 'group-scoped', groupName: 'Friday Night',
+          game: { id: 10, name: 'Scout', image: null, thumbnail: null }, playedDate: '2026-05-01', status: 'finished',
+          durationMinutes: null, startedAt: '2026-05-01T19:45:00.000Z', endedAt: null, createdAt: '2026-05-01T20:00:00.000Z',
+          notes: null, canEdit: true, sessionParticipants: [], playParticipants: [], sessionPlace: null,
+        },
+      ],
+    } as Response);
+
+    render(<CalendarMonthGrid proposals={[]} groups={[{ id: 'group-scoped', name: 'Friday Night', ownerId: 'user-1', isSolo: false, createdAt: '' }]} defaultGroupId="group-scoped" />);
+
+    const scoutButton = await screen.findByRole('button', { name: 'Played Scout (2 plays)' });
+    expect(scoutButton.getAttribute('title')).toBe('Played Scout (2 plays)');
+    expect(within(scoutButton).getByText('×2')).toBeTruthy();
+  });
 });

@@ -203,6 +203,7 @@ export class SessionsService {
       durationMinutes: play.durationMinutes,
       startedAt: play.startedAt,
       endedAt: play.endedAt,
+      createdAt: play.createdAt,
       notes: myNoteByPlayId.get(play.id) ?? null,
       canEdit: true,
       sessionPlace: sessionById.get(play.sessionId)!.placeId

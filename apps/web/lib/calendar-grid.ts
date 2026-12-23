@@ -1,8 +1,64 @@
-import type { Proposal } from './types';
+import type { CalendarPlaySummary, Proposal } from './types';
 
 export interface CalendarDay {
   date: Date;
   inMonth: boolean;
+}
+
+export interface CalendarDayGameGroup {
+  game: CalendarPlaySummary['game'];
+  plays: CalendarPlaySummary[];
+  count: number;
+  groupNames: string[];
+  firstPlayId: string;
+}
+
+function playSortTimestamp(play: CalendarPlaySummary): number {
+  const raw = play.startedAt ?? play.createdAt;
+  if (!raw) return Number.POSITIVE_INFINITY;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : Number.POSITIVE_INFINITY;
+}
+
+export function groupDayPlaysByGame(dayPlays: CalendarPlaySummary[]): CalendarDayGameGroup[] {
+  const sorted = [...dayPlays].sort((left, right) => {
+    const leftTs = playSortTimestamp(left);
+    const rightTs = playSortTimestamp(right);
+    if (leftTs === rightTs) return 0;
+    return leftTs - rightTs;
+  });
+
+  const groups = new Map<number, CalendarDayGameGroup>();
+  for (const play of sorted) {
+    const existing = groups.get(play.game.id);
+    if (existing) {
+      existing.plays.push(play);
+      existing.count += 1;
+      if (play.groupName && !existing.groupNames.includes(play.groupName)) {
+        existing.groupNames.push(play.groupName);
+      }
+    } else {
+      groups.set(play.game.id, {
+        game: play.game,
+        plays: [play],
+        count: 1,
+        groupNames: play.groupName ? [play.groupName] : [],
+        firstPlayId: play.id,
+      });
+    }
+  }
+
+  return [...groups.values()];
+}
+
+export function formatDayGameLabel(group: CalendarDayGameGroup, defaultGroupId?: string): string {
+  const base = group.count > 1
+    ? `Played ${group.game.name} (${group.count} plays)`
+    : `Played ${group.game.name}`;
+  if (!defaultGroupId && group.groupNames.length > 0) {
+    return `${base} - ${group.groupNames.join(', ')}`;
+  }
+  return base;
 }
 
 // Builds a full 7-column grid (Mon-Sun) for the month containing

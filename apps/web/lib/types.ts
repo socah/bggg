@@ -229,6 +229,7 @@ export interface CalendarPlaySummary {
   durationMinutes: number | null;
   startedAt: string | null;
   endedAt: string | null;
+  createdAt: string;
   notes: string | null;
   canEdit: boolean;
   sessionParticipants: CalendarParticipant[];

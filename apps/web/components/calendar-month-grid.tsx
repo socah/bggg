@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { buildMonthGrid, placementDateKey, toDateKey, type CalendarDay } from '@/lib/calendar-grid';
+import { buildMonthGrid, formatDayGameLabel, groupDayPlaysByGame, placementDateKey, toDateKey, type CalendarDay } from '@/lib/calendar-grid';
 import type { CalendarParticipant, CalendarPlaySummary, Group, Proposal, ProposalWithGroup } from '@/lib/types';
 import { InlineProposalPanel } from '@/components/inline-proposal-panel';
 import { Button } from '@/components/ui/button';
@@ -86,6 +86,7 @@ interface WeekRowExpanderProps {
   onPlayLogged: () => void;
   expandedPlayId: string | null;
   onExpandedPlayChange: (id: string | null) => void;
+  scrollTarget: { playId: string; seq: number } | null;
   newPlay: PendingCalendarPlay | null;
   onNewPlayChange: (play: PendingCalendarPlay | null) => void;
 }
@@ -103,6 +104,7 @@ function WeekRowExpander({
   onPlayLogged,
   expandedPlayId,
   onExpandedPlayChange,
+  scrollTarget,
   newPlay,
   onNewPlayChange,
 }: WeekRowExpanderProps) {
@@ -113,6 +115,7 @@ function WeekRowExpander({
   const contentRef = useRef<HTMLDivElement>(null);
   const playRowRefs = useRef(new Map<string, HTMLButtonElement>());
   const focusedPlayIdRef = useRef<string | null>(null);
+  const scrolledSeqRef = useRef<number | null>(null);
   const [contentHeight, setContentHeight] = useState<number | null>(null);
   const [expandedProposals, setExpandedProposals] = useState<Record<string, boolean>>({});
 
@@ -180,6 +183,19 @@ function WeekRowExpander({
     }
   }, [expandedPlayId, currentPlays]);
 
+  useEffect(() => {
+    if (!scrollTarget || !isExpanded) {
+      if (!scrollTarget) scrolledSeqRef.current = null;
+      return;
+    }
+    const row = playRowRefs.current.get(scrollTarget.playId);
+    if (row && scrolledSeqRef.current !== scrollTarget.seq) {
+      row.focus({ preventScroll: true });
+      row.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrolledSeqRef.current = scrollTarget.seq;
+    }
+  }, [scrollTarget, isExpanded, currentPlays]);
+
   return (
     <div
       className={cn(
@@ -246,6 +262,7 @@ export function CalendarMonthGrid({
   const [playState, setPlayState] = useState<{ key: string; rows: CalendarPlaySummary[] }>(() => ({ key: initialGroupIdsKey, rows: playsCache.get(initialGroupIdsKey) ?? [] }));
   const [playRefresh, setPlayRefresh] = useState(0);
   const [expandedPlayId, setExpandedPlayId] = useState<string | null>(null);
+  const [scrollTarget, setScrollTarget] = useState<{ playId: string; seq: number } | null>(null);
   const [newPlay, setNewPlay] = useState<PendingCalendarPlay | null>(null);
   const groupIdsKey = (defaultGroupId ? [defaultGroupId] : groups.map((group) => group.id)).join(',');
   const plays = useMemo(() => playState.key === groupIdsKey ? playState.rows : playsCache.get(groupIdsKey) ?? [], [groupIdsKey, playState]);
@@ -312,12 +329,15 @@ export function CalendarMonthGrid({
   }, [activeDate, weeks]);
 
   function handleSelectDate(key: string) {
+    setScrollTarget(null);
     if (activeDate === key) {
       setActiveDate(null);
+      setExpandedPlayId(null);
       setDraftOpen(false);
       setNewPlay(null);
     } else {
       setActiveDate(key);
+      setExpandedPlayId(null);
       setDraftOpen(false);
       setNewPlay(null);
     }
@@ -397,10 +417,10 @@ export function CalendarMonthGrid({
                   const directSessions = [...new Map(dayPlays
                     .filter((play) => !play.proposalId)
                     .map((play) => [play.sessionId, play])).values()];
-                  const dayItems = [
-                    ...dayProposals.map((item) => ({ id: `proposal:${item.id}`, kind: 'session' as const, label: compactBadgeLabel(item), groupName: !defaultGroupId && hasGroupName(item) ? item.groupName : null, title: badgeLabel(item), className: proposalStatusClasses(item.status), participants: item.participants ?? [] })),
-                    ...directSessions.map((session) => ({ id: `session:${session.sessionId}`, kind: 'session' as const, label: 'Logged', groupName: defaultGroupId ? null : session.groupName, title: `Logged session${defaultGroupId ? '' : ` - ${session.groupName}`}`, className: 'bg-surface text-text-muted', participants: session.sessionParticipants })),
-                    ...dayPlays.map((play) => ({ id: `play:${play.id}`, kind: 'play' as const, label: `Played ${play.game.name}${defaultGroupId ? '' : ` - ${play.groupName}`}`, className: 'bg-highlight text-text', play })),
+                  const dayGameGroups = groupDayPlaysByGame(dayPlays);
+                  const daySessions = [
+                    ...dayProposals.map((item) => ({ id: `proposal:${item.id}`, label: compactBadgeLabel(item), groupName: !defaultGroupId && hasGroupName(item) ? item.groupName : null, title: badgeLabel(item), className: proposalStatusClasses(item.status), participants: item.participants ?? [] })),
+                    ...directSessions.map((session) => ({ id: `session:${session.sessionId}`, label: 'Logged', groupName: defaultGroupId ? null : session.groupName, title: `Logged session${defaultGroupId ? '' : ` - ${session.groupName}`}`, className: 'bg-surface text-text-muted', participants: session.sessionParticipants })),
                   ];
                   const isSelected = activeDate === key;
                   const isToday = key === toDateKey(new Date());
@@ -419,24 +439,52 @@ export function CalendarMonthGrid({
                         isToday && 'bg-highlight/20 hover:bg-highlight/30'
                       )}
                     >
-                      <button type="button" className="absolute inset-0 rounded" onClick={() => handleSelectDate(key)} aria-label={dayItems.length > 0 ? `${dateLabel}, ${itemCountLabel}` : dateLabel} aria-pressed={isSelected} aria-expanded={isSelected} aria-current={isToday ? 'date' : undefined} />
+                      <button type="button" className="absolute inset-0 rounded" onClick={() => handleSelectDate(key)} aria-label={daySessions.length > 0 || dayGameGroups.length > 0 ? `${dateLabel}, ${itemCountLabel}` : dateLabel} aria-pressed={isSelected} aria-expanded={isSelected} aria-current={isToday ? 'date' : undefined} />
                       <div className="pointer-events-none relative z-[1] flex h-full flex-1 flex-col">
                       <span className="flex items-center justify-between font-medium">
                         <span className={cn(inMonth && (date.getDay() === 6 || date.getDay() === 0) && 'text-accent')}>{date.getDate()}</span>
                       </span>
-                      {dayItems.filter((item) => item.kind === 'session').map((item) => <span key={item.id} title={`${item.title}${item.participants.length ? `: ${item.participants.map((participant) => participant.name).join(', ')}` : ''}`} className={cn('mt-1 flex w-full min-w-0 items-center gap-1 rounded px-1 font-medium', item.className)}><span className="shrink-0">{item.label}<span className="hidden sm:inline">{item.groupName ? ` · ${item.groupName}` : ''}</span></span>{item.participants.length > 0 && <span className="ml-auto hidden @min-[8rem]/day:block"><ParticipantIcons participants={item.participants.slice(0, 3)} /></span>}</span>)}
-                       {dayPlays.length > 0 && <span className="mt-1 flex flex-wrap gap-1">
-                        {dayItems.filter((item) => item.kind === 'play').map((item) => {
-                          if (item.kind !== 'play') return null;
-                          const artwork = item.play.game.thumbnail || item.play.game.image;
+                      {daySessions.map((item) => <span key={item.id} title={`${item.title}${item.participants.length ? `: ${item.participants.map((participant) => participant.name).join(', ')}` : ''}`} className={cn('mt-1 flex w-full min-w-0 items-center gap-1 rounded px-1 font-medium', item.className)}><span className="shrink-0">{item.label}<span className="hidden sm:inline">{item.groupName ? ` · ${item.groupName}` : ''}</span></span>{item.participants.length > 0 && <span className="ml-auto hidden @min-[8rem]/day:block"><ParticipantIcons participants={item.participants.slice(0, 3)} /></span>}</span>)}
+                       {dayGameGroups.length > 0 && <span className="mt-1 flex flex-wrap gap-1">
+                        {dayGameGroups.map((group) => {
+                          const label = formatDayGameLabel(group, defaultGroupId);
+                          const artwork = group.game.thumbnail || group.game.image;
                           const thumbnail = artwork
                             ? (
                               // BGG image hosts are external and vary at runtime.
                               // eslint-disable-next-line @next/next/no-img-element
                               <img src={artwork} alt="" className="size-8 rounded-sm object-cover" />
                             )
-                            : <span className="flex size-8 items-center justify-center rounded-sm bg-accent-2 font-display text-sm text-accent-2-ink">{item.play.game.name.charAt(0).toUpperCase()}</span>;
-                           return <button key={item.id} type="button" aria-label={item.label} title={item.label} className="pointer-events-auto shrink-0 rounded-sm hover:ring-2 hover:ring-accent-2" onClick={() => { setActiveDate(key); setExpandedPlayId(item.play.id); }}>{thumbnail}</button>;
+                            : <span className="flex size-8 items-center justify-center rounded-sm bg-accent-2 font-display text-sm text-accent-2-ink">{group.game.name.charAt(0).toUpperCase()}</span>;
+                           return (
+                             <button
+                               key={`game:${group.game.id}`}
+                               type="button"
+                               aria-label={label}
+                               title={label}
+                               className="pointer-events-auto relative shrink-0 rounded-sm hover:ring-2 hover:ring-accent-2"
+                               onClick={() => {
+                                 setActiveDate(key);
+                                 if (group.count === 1) {
+                                   setExpandedPlayId(group.firstPlayId);
+                                   setScrollTarget(null);
+                                 } else {
+                                   setExpandedPlayId(null);
+                                   setScrollTarget((current) => ({ playId: group.firstPlayId, seq: (current?.seq ?? 0) + 1 }));
+                                 }
+                               }}
+                             >
+                               {thumbnail}
+                               {group.count > 1 && (
+                                 <span
+                                   aria-hidden="true"
+                                   className="pointer-events-none absolute -bottom-0.5 -right-0.5 rounded-sm bg-text px-1 py-px text-[10px] leading-none font-semibold tabular-nums text-surface-raised ring-1 ring-surface-raised"
+                                 >
+                                   ×{group.count}
+                                 </span>
+                               )}
+                             </button>
+                           );
                         })}
                        </span>}
                        {key <= toDateKey(new Date()) && <div className={`pointer-events-auto mt-auto overflow-hidden transition-[max-height,opacity,padding] duration-200 ease-out ${isSelected ? 'max-h-12 pt-1 opacity-100' : 'pointer-events-none max-h-0 pt-0 opacity-0'}`} aria-hidden={!isSelected} inert={!isSelected}><CalendarPlayLauncher compact date={key} groups={groups} defaultGroupId={defaultGroupId} onLogged={() => setPlayRefresh((current) => current + 1)} onSelectGame={(game, groupId) => setNewPlay({ game, defaults: { groupId: defaultGroupId ? groupId : '', playedDate: key, userIds: [] } })} /></div>}
@@ -460,6 +508,7 @@ export function CalendarMonthGrid({
                 onPlayLogged={() => setPlayRefresh((current) => current + 1)}
                 expandedPlayId={expandedPlayId}
                 onExpandedPlayChange={setExpandedPlayId}
+                scrollTarget={isRowExpanded ? scrollTarget : null}
                 newPlay={isRowExpanded ? newPlay : null}
                 onNewPlayChange={setNewPlay}
               />
