@@ -213,6 +213,16 @@ jobs:
     # green, only a push to main should ever touch production. Without this,
     # a green pull_request run (e.g. from a fork) could deploy on its own.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Serialize production deploys: merging several PRs in quick succession
+    # (e.g. a batch of Dependabot bumps) otherwise launches multiple Ansible /
+    # docker-compose deploys against the same host concurrently, racing on
+    # /opt/bggg and failing mid-build. cancel-in-progress: false lets an
+    # active deploy finish cleanly rather than leaving docker compose
+    # half-applied, while GitHub Actions collapses any extra queued pushes
+    # down to the latest commit on main.
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
